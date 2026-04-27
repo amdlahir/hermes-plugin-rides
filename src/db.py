@@ -113,3 +113,94 @@ async def list_rides(
     )
     rows = await cursor.fetchall()
     return [_row_to_ride(r) for r in rows]
+
+
+async def get_ride(conn: aiosqlite.Connection, ride_id: int) -> Ride | None:
+    """Fetch a single ride by id, or None if it doesn't exist."""
+    cursor = await conn.execute("SELECT * FROM rides WHERE id = ?", (ride_id,))
+    row = await cursor.fetchone()
+    return _row_to_ride(row) if row else None
+
+
+async def search_rides(
+    conn: aiosqlite.Connection,
+    *,
+    provider: Provider | None = None,
+    category: Category | None = None,
+    start_date: date | None = None,
+    end_date: date | None = None,
+    pickup_contains: str | None = None,
+    dropoff_contains: str | None = None,
+    limit: int = 50,
+    offset: int = 0,
+) -> list[Ride]:
+    """Search rides by any combination of provider, category, date range, and text."""
+    clauses: list[str] = []
+    args: list[Any] = []
+    if provider is not None:
+        clauses.append("provider = ?")
+        args.append(provider.value)
+    if category is not None:
+        clauses.append("category = ?")
+        args.append(category.value)
+    if start_date is not None:
+        clauses.append("date >= ?")
+        args.append(start_date.isoformat())
+    if end_date is not None:
+        clauses.append("date <= ?")
+        args.append(end_date.isoformat())
+    if pickup_contains:
+        clauses.append("pickup LIKE ?")
+        args.append(f"%{pickup_contains}%")
+    if dropoff_contains:
+        clauses.append("dropoff LIKE ?")
+        args.append(f"%{dropoff_contains}%")
+
+    where = f"WHERE {' AND '.join(clauses)}" if clauses else ""
+    args.extend([limit, offset])
+    cursor = await conn.execute(
+        f"SELECT * FROM rides {where} ORDER BY date DESC, id DESC LIMIT ? OFFSET ?",
+        tuple(args),
+    )
+    rows = await cursor.fetchall()
+    return [_row_to_ride(r) for r in rows]
+
+
+# Columns the user may update on an existing ride. Other columns (provider,
+# date, source, raw_email_id, etc.) are immutable here — by design, edits are
+# corrections to mutable details rather than full re-classifications.
+_UPDATABLE_COLUMNS = {
+    "category",
+    "original_amount_cents",
+    "normalized_amount_cents",
+    "pickup",
+    "dropoff",
+}
+
+
+async def update_ride(
+    conn: aiosqlite.Connection, ride_id: int, fields: dict[str, Any]
+) -> Ride | None:
+    """Update mutable fields on a ride. Sets manually_edited=1. Returns the
+    updated ride, or None if no row matched."""
+    updates = {k: v for k, v in fields.items() if k in _UPDATABLE_COLUMNS}
+    if not updates:
+        return await get_ride(conn, ride_id)
+
+    set_clause = ", ".join(f"{col} = ?" for col in updates)
+    args = [*updates.values(), 1, ride_id]
+    cursor = await conn.execute(
+        f"UPDATE rides SET {set_clause}, manually_edited = ? WHERE id = ?",
+        tuple(args),
+    )
+    await conn.commit()
+    if cursor.rowcount == 0:
+        return None
+    return await get_ride(conn, ride_id)
+
+
+async def delete_ride(conn: aiosqlite.Connection, ride_id: int) -> bool:
+    """Delete a ride by id. Returns True if a row was removed."""
+    cursor = await conn.execute("DELETE FROM rides WHERE id = ?", (ride_id,))
+    await conn.commit()
+    return cursor.rowcount > 0

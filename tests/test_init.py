@@ -35,11 +35,17 @@ def test_register_is_callable(plugin_module: ModuleType) -> None:
     assert callable(plugin_module.register)
 
 
-def test_register_registers_log_and_list_tools(plugin_module: ModuleType) -> None:
+def test_register_registers_all_phase1_tools(plugin_module: ModuleType) -> None:
     ctx = FakeContext()
     plugin_module.register(ctx, db_path=":memory:")
 
-    assert set(ctx.tools) == {"log_ride", "list_rides"}
+    assert set(ctx.tools) == {
+        "log_ride",
+        "list_rides",
+        "search_rides",
+        "update_ride",
+        "delete_ride",
+    }
     for tool in ctx.tools.values():
         assert callable(tool["handler"])
         assert isinstance(tool["parameters"], dict)
@@ -70,3 +76,37 @@ async def test_log_ride_then_list_rides_end_to_end(plugin_module: ModuleType) ->
     assert len(list_result["rides"]) == 1
     assert list_result["rides"][0]["pickup"] == "Orchard"
     assert list_result["rides"][0]["dropoff"] == "Bugis"
+
+
+async def test_search_update_delete_end_to_end(plugin_module: ModuleType) -> None:
+    ctx = FakeContext()
+    plugin_module.register(ctx, db_path=":memory:")
+
+    logged = await ctx.tools["log_ride"]["handler"](
+        {
+            "provider": "grab",
+            "amount": 10.0,
+            "date": "2026-04-01",
+            "pickup": "Orchard",
+            "dropoff": "Bugis",
+        }
+    )
+    ride_id = logged["ride"]["id"]
+
+    found = await ctx.tools["search_rides"]["handler"](
+        {"pickup_contains": "Orch"}
+    )
+    assert len(found["rides"]) == 1
+
+    updated = await ctx.tools["update_ride"]["handler"](
+        {"id": ride_id, "amount": 20.0, "category": "work"}
+    )
+    assert updated["status"] == "updated"
+    assert updated["ride"]["amount"] == 20.0
+    assert updated["ride"]["category"] == "work"
+
+    deleted = await ctx.tools["delete_ride"]["handler"]({"id": ride_id})
+    assert deleted["status"] == "deleted"
+
+    after = await ctx.tools["list_rides"]["handler"]({})
+    assert after["rides"] == []

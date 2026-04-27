@@ -44,15 +44,25 @@ def register(ctx: Any, *, db_path: str | Path | None = None) -> None:
     async def _list_rides(params: dict[str, Any] | None = None) -> dict[str, Any]:
         return await _rides_tools.list_rides_handler(await _conn(), params)
 
-    ctx.register_tool(
-        name=_rides_tools.LOG_RIDE_TOOL["name"],
-        description=_rides_tools.LOG_RIDE_TOOL["description"],
-        parameters=_rides_tools.LOG_RIDE_TOOL["parameters"],
-        handler=_log_ride,
-    )
-    ctx.register_tool(
-        name=_rides_tools.LIST_RIDES_TOOL["name"],
-        description=_rides_tools.LIST_RIDES_TOOL["description"],
-        parameters=_rides_tools.LIST_RIDES_TOOL["parameters"],
-        handler=_list_rides,
-    )
+    async def _search_rides(params: dict[str, Any] | None = None) -> dict[str, Any]:
+        return await _rides_tools.search_rides_handler(await _conn(), params)
+
+    async def _update_ride(params: dict[str, Any]) -> dict[str, Any]:
+        return await _rides_tools.update_ride_handler(await _conn(), params)
+
+    async def _delete_ride(params: dict[str, Any]) -> dict[str, Any]:
+        return await _rides_tools.delete_ride_handler(await _conn(), params)
+
+    for descriptor, handler in (
+        (_rides_tools.LOG_RIDE_TOOL, _log_ride),
+        (_rides_tools.LIST_RIDES_TOOL, _list_rides),
+        (_rides_tools.SEARCH_RIDES_TOOL, _search_rides),
+        (_rides_tools.UPDATE_RIDE_TOOL, _update_ride),
+        (_rides_tools.DELETE_RIDE_TOOL, _delete_ride),
+    ):
+        ctx.register_tool(
+            name=descriptor["name"],
+            description=descriptor["description"],
+            parameters=descriptor["parameters"],
+            handler=handler,
+        )

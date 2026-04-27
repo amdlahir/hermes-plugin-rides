@@ -80,3 +80,75 @@ async def test_list_rides_handler_returns_logged_rides(conn) -> None:
 async def test_list_rides_handler_handles_no_params(conn) -> None:
     result = await rides_tools.list_rides_handler(conn)
     assert result == {"rides": []}
+
+
+def test_search_update_delete_tool_schema_shapes() -> None:
+    assert rides_tools.SEARCH_RIDES_TOOL["name"] == "search_rides"
+    assert rides_tools.UPDATE_RIDE_TOOL["name"] == "update_ride"
+    assert rides_tools.DELETE_RIDE_TOOL["name"] == "delete_ride"
+    assert rides_tools.UPDATE_RIDE_TOOL["parameters"]["required"] == ["id"]
+    assert rides_tools.DELETE_RIDE_TOOL["parameters"]["required"] == ["id"]
+
+
+async def test_search_rides_handler_filters_by_provider_and_date(conn) -> None:
+    await rides_tools.log_ride_handler(
+        conn, {"provider": "grab", "amount": 10, "date": "2026-04-01"}
+    )
+    await rides_tools.log_ride_handler(
+        conn, {"provider": "gojek", "amount": 8, "date": "2026-04-15"}
+    )
+    await rides_tools.log_ride_handler(
+        conn, {"provider": "grab", "amount": 12, "date": "2026-05-10"}
+    )
+
+    result = await rides_tools.search_rides_handler(
+        conn,
+        {"provider": "grab", "start_date": "2026-04-01", "end_date": "2026-04-30"},
+    )
+    assert len(result["rides"]) == 1
+    assert result["rides"][0]["provider"] == "grab"
+    assert result["rides"][0]["date"] == "2026-04-01"
+
+
+async def test_search_rides_handler_no_params_returns_all(conn) -> None:
+    await rides_tools.log_ride_handler(
+        conn, {"provider": "zig", "amount": 5, "date": "2026-04-01"}
+    )
+    result = await rides_tools.search_rides_handler(conn)
+    assert len(result["rides"]) == 1
+
+
+async def test_update_ride_handler_changes_amount_and_category(conn) -> None:
+    logged = await rides_tools.log_ride_handler(
+        conn,
+        {"provider": "grab", "amount": 10, "date": "2026-04-01", "category": "personal"},
+    )
+    ride_id = logged["ride"]["id"]
+
+    result = await rides_tools.update_ride_handler(
+        conn, {"id": ride_id, "amount": 18.25, "category": "work", "pickup": "Newton"}
+    )
+    assert result["status"] == "updated"
+    assert result["ride"]["amount"] == 18.25
+    assert result["ride"]["category"] == "work"
+    assert result["ride"]["pickup"] == "Newton"
+
+
+async def test_update_ride_handler_returns_not_found_for_missing_id(conn) -> None:
+    result = await rides_tools.update_ride_handler(
+        conn, {"id": 999, "category": "work"}
+    )
+    assert result == {"status": "not_found", "id": 999}
+
+
+async def test_delete_ride_handler_removes_then_reports_not_found(conn) -> None:
+    logged = await rides_tools.log_ride_handler(
+        conn, {"provider": "grab", "amount": 10, "date": "2026-04-01"}
+    )
+    ride_id = logged["ride"]["id"]
+
+    first = await rides_tools.delete_ride_handler(conn, {"id": ride_id})
+    assert first == {"status": "deleted", "id": ride_id}
+
+    second = await rides_tools.delete_ride_handler(conn, {"id": ride_id})
+    assert second == {"status": "not_found", "id": ride_id}

@@ -1,8 +1,30 @@
-"""Tests for plugin registration."""
+"""Tests for plugin registration via ctx.register_tool."""
 
 from __future__ import annotations
 
 from types import ModuleType
+from typing import Any
+
+
+class FakeContext:
+    """Minimal stand-in for a Hermes PluginContext."""
+
+    def __init__(self) -> None:
+        self.tools: dict[str, dict[str, Any]] = {}
+
+    def register_tool(
+        self,
+        *,
+        name: str,
+        description: str,
+        parameters: dict[str, Any],
+        handler: Any,
+    ) -> None:
+        self.tools[name] = {
+            "description": description,
+            "parameters": parameters,
+            "handler": handler,
+        }
 
 
 def test_version(plugin_module: ModuleType) -> None:
@@ -13,17 +35,38 @@ def test_register_is_callable(plugin_module: ModuleType) -> None:
     assert callable(plugin_module.register)
 
 
-def test_register_invokes_registry(plugin_module: ModuleType) -> None:
-    """register() should call registry.register_skill with the rides-tracking skill."""
-    calls: list[dict[str, object]] = []
+def test_register_registers_log_and_list_tools(plugin_module: ModuleType) -> None:
+    ctx = FakeContext()
+    plugin_module.register(ctx, db_path=":memory:")
 
-    class FakeRegistry:
-        def register_skill(self, **kwargs: object) -> None:
-            calls.append(kwargs)
+    assert set(ctx.tools) == {"log_ride", "list_rides"}
+    for tool in ctx.tools.values():
+        assert callable(tool["handler"])
+        assert isinstance(tool["parameters"], dict)
+        assert tool["parameters"]["type"] == "object"
 
-    plugin_module.register(FakeRegistry())
 
-    assert len(calls) == 1
-    skill = calls[0]
-    assert skill["name"] == "rides-tracking"
-    assert callable(skill["handler"])
+async def test_log_ride_then_list_rides_end_to_end(plugin_module: ModuleType) -> None:
+    """Drive the registered handlers end-to-end against an in-memory DB."""
+    ctx = FakeContext()
+    plugin_module.register(ctx, db_path=":memory:")
+
+    log_result = await ctx.tools["log_ride"]["handler"](
+        {
+            "provider": "grab",
+            "amount": 15.5,
+            "currency": "SGD",
+            "date": "2026-04-27",
+            "pickup": "Orchard",
+            "dropoff": "Bugis",
+            "category": "personal",
+        }
+    )
+    assert log_result["status"] == "logged"
+    assert log_result["ride"]["provider"] == "grab"
+    assert log_result["ride"]["amount"] == 15.5
+
+    list_result = await ctx.tools["list_rides"]["handler"]({"limit": 10})
+    assert len(list_result["rides"]) == 1
+    assert list_result["rides"][0]["pickup"] == "Orchard"
+    assert list_result["rides"][0]["dropoff"] == "Bugis"

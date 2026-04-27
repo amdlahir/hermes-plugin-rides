@@ -12,6 +12,7 @@ from typing import Any
 
 from src import db as _db
 from src.tools import rides as _rides_tools
+from src.tools import stats as _stats_tools
 
 __version__ = "0.1.0"
 
@@ -53,12 +54,16 @@ def register(ctx: Any, *, db_path: str | Path | None = None) -> None:
     async def _delete_ride(params: dict[str, Any]) -> dict[str, Any]:
         return await _rides_tools.delete_ride_handler(await _conn(), params)
 
+    async def _ride_spending_stats(params: dict[str, Any]) -> dict[str, Any]:
+        return await _stats_tools.ride_spending_stats_handler(await _conn(), params)
+
     for descriptor, handler in (
         (_rides_tools.LOG_RIDE_TOOL, _log_ride),
         (_rides_tools.LIST_RIDES_TOOL, _list_rides),
         (_rides_tools.SEARCH_RIDES_TOOL, _search_rides),
         (_rides_tools.UPDATE_RIDE_TOOL, _update_ride),
         (_rides_tools.DELETE_RIDE_TOOL, _delete_ride),
+        (_stats_tools.RIDE_SPENDING_STATS_TOOL, _ride_spending_stats),
     ):
         ctx.register_tool(
             name=descriptor["name"],

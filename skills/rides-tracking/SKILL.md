@@ -19,6 +19,7 @@ local SQLite database.
 | `search_rides` | User filters by provider, category, date range, or pickup/dropoff substring. |
 | `update_ride` | User wants to correct an existing ride's category, amount, pickup, or dropoff. Identify by id. |
 | `delete_ride` | User wants to remove a ride entirely. Identify by id. |
+| `ride_spending_stats` | User asks how much they've spent, or wants a breakdown by provider/category/month. Always pass `group_by`. |
 
 ### Field conventions
 
@@ -56,7 +57,18 @@ Provider and date are immutable — if the user got those wrong, delete the ride
 > User: "Delete that last ride, I logged it twice."
 > Agent: confirms which id, then calls `delete_ride({id: <n>})`
 
-## Out of scope (Phase 1)
+**Spending stats**
 
-Email sync, screenshot parsing, budgets, currency conversion, and spending
-analytics ship in later phases. If the user asks for any of these, say so.
+> User: "How much have I spent on Grab this month?"
+> Agent: calls `ride_spending_stats({group_by: "provider", start_date: "<month-start>", end_date: "<today>"})` and reports the `grab` group.
+
+> User: "Break down my ride spending by month."
+> Agent: calls `ride_spending_stats({group_by: "month"})` and lists each month with totals.
+
+The stats tool returns `{group_by, groups: [{group, total, currency, count}], total, ride_count}` — `total`/`group.total` are in major currency units. Pick the relevant group(s) for the user's question rather than dumping the whole list.
+
+## Out of scope (Phases 3–6)
+
+Email sync, screenshot parsing, budgets, and currency conversion ship in
+later phases. If the user asks for any of these, say so. (Spending stats
+landed in Phase 2.)

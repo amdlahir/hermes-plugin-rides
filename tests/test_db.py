@@ -182,3 +182,67 @@ async def test_delete_ride_removes_row(conn) -> None:
 
 async def test_delete_ride_returns_false_for_missing_id(conn) -> None:
     assert await db.delete_ride(conn, 999) is False
+
+
+async def test_get_stats_group_by_provider_sums_amounts_and_counts(conn) -> None:
+    await db.add_ride(conn, _make_ride(provider=Provider.GRAB, amount_cents=1000))
+    await db.add_ride(conn, _make_ride(provider=Provider.GRAB, amount_cents=1500))
+    await db.add_ride(conn, _make_ride(provider=Provider.GOJEK, amount_cents=800))
+
+    rows = await db.get_stats(conn, group_by="provider")
+    by_group = {r["group"]: r for r in rows}
+    assert by_group["grab"]["total_cents"] == 2500
+    assert by_group["grab"]["count"] == 2
+    assert by_group["gojek"]["total_cents"] == 800
+    assert by_group["gojek"]["count"] == 1
+    # Ordered by total_cents desc.
+    assert [r["group"] for r in rows] == ["grab", "gojek"]
+
+
+async def test_get_stats_group_by_category(conn) -> None:
+    await db.add_ride(conn, _make_ride(category=Category.WORK, amount_cents=2000))
+    await db.add_ride(conn, _make_ride(category=Category.PERSONAL, amount_cents=500))
+    await db.add_ride(conn, _make_ride(category=Category.WORK, amount_cents=300))
+
+    rows = await db.get_stats(conn, group_by="category")
+    by_group = {r["group"]: r for r in rows}
+    assert by_group["work"]["total_cents"] == 2300
+    assert by_group["personal"]["total_cents"] == 500
+
+
+async def test_get_stats_group_by_month(conn) -> None:
+    await db.add_ride(conn, _make_ride(ride_date=date(2026, 4, 1), amount_cents=1000))
+    await db.add_ride(conn, _make_ride(ride_date=date(2026, 4, 27), amount_cents=2000))
+    await db.add_ride(conn, _make_ride(ride_date=date(2026, 3, 15), amount_cents=500))
+
+    rows = await db.get_stats(conn, group_by="month")
+    by_group = {r["group"]: r for r in rows}
+    assert by_group["2026-04"]["total_cents"] == 3000
+    assert by_group["2026-04"]["count"] == 2
+    assert by_group["2026-03"]["total_cents"] == 500
+
+
+async def test_get_stats_filters_by_date_range(conn) -> None:
+    await db.add_ride(conn, _make_ride(ride_date=date(2026, 3, 15), amount_cents=999))
+    await db.add_ride(conn, _make_ride(ride_date=date(2026, 4, 5), amount_cents=1000))
+    await db.add_ride(conn, _make_ride(ride_date=date(2026, 4, 25), amount_cents=2000))
+    await db.add_ride(conn, _make_ride(ride_date=date(2026, 5, 5), amount_cents=999))
+
+    rows = await db.get_stats(
+        conn,
+        group_by="provider",
+        start_date=date(2026, 4, 1),
+        end_date=date(2026, 4, 30),
+    )
+    assert len(rows) == 1
+    assert rows[0]["total_cents"] == 3000
+    assert rows[0]["count"] == 2
+
+
+async def test_get_stats_returns_empty_when_no_rides(conn) -> None:
+    assert await db.get_stats(conn, group_by="provider") == []
+
+
+async def test_get_stats_rejects_invalid_group_by(conn) -> None:
+    with pytest.raises(ValueError):
+        await db.get_stats(conn, group_by="weekday")

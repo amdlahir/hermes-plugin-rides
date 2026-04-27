@@ -204,3 +204,67 @@ async def delete_ride(conn: aiosqlite.Connection, ride_id: int) -> bool:
     cursor = await conn.execute("DELETE FROM rides WHERE id = ?", (ride_id,))
     await conn.commit()
     return cursor.rowcount > 0
+
+
+# Maps the user-facing group_by name to a SQL grouping expression. We use
+# normalized_amount_cents for SUM so all rides aggregate in a single currency
+# once Phase 3 (FX) lands; for now normalized mirrors original.
+_GROUP_BY_EXPR = {
+    "provider": "provider",
+    "category": "category",
+    "month": "substr(date, 1, 7)",  # 'YYYY-MM'
+}
+
+
+async def get_stats(
+    conn: aiosqlite.Connection,
+    *,
+    group_by: str,
+    start_date: date | None = None,
+    end_date: date | None = None,
+) -> list[dict[str, Any]]:
+    """Aggregate ride spending grouped by provider, category, or month.
+
+    Returns a list of {"group": str, "total_cents": int, "count": int, "currency": str}
+    rows. ``currency`` is the normalized currency (single-valued in Phase 1; once
+    multiple normalized currencies coexist, callers should narrow by date range).
+    """
+    if group_by not in _GROUP_BY_EXPR:
+        raise ValueError(
+            f"group_by must be one of {sorted(_GROUP_BY_EXPR)}, got {group_by!r}"
+        )
+
+    expr = _GROUP_BY_EXPR[group_by]
+    clauses: list[str] = []
+    args: list[Any] = []
+    if start_date is not None:
+        clauses.append("date >= ?")
+        args.append(start_date.isoformat())
+    if end_date is not None:
+        clauses.append("date <= ?")
+        args.append(end_date.isoformat())
+    where = f"WHERE {' AND '.join(clauses)}" if clauses else ""
+
+    cursor = await conn.execute(
+        f"""
+        SELECT {expr} AS grp,
+               SUM(normalized_amount_cents) AS total_cents,
+               COUNT(*) AS count,
+               normalized_currency AS currency
+        FROM rides
+        {where}
+        GROUP BY {expr}
+        ORDER BY total_cents DESC
+        """,
+        tuple(args),
+    )
+    rows = await cursor.fetchall()
+    return [
+        {
+            "group": row["grp"],
+            "total_cents": int(row["total_cents"] or 0),
+            "count": int(row["count"]),
+            "currency": row["currency"],
+        }
+        for row in rows
+    ]

@@ -35,7 +35,7 @@ def test_register_is_callable(plugin_module: ModuleType) -> None:
     assert callable(plugin_module.register)
 
 
-def test_register_registers_all_phase1_tools(plugin_module: ModuleType) -> None:
+def test_register_registers_all_tools(plugin_module: ModuleType) -> None:
     ctx = FakeContext()
     plugin_module.register(ctx, db_path=":memory:")
 
@@ -45,6 +45,7 @@ def test_register_registers_all_phase1_tools(plugin_module: ModuleType) -> None:
         "search_rides",
         "update_ride",
         "delete_ride",
+        "ride_spending_stats",
     }
     for tool in ctx.tools.values():
         assert callable(tool["handler"])
@@ -110,3 +111,22 @@ async def test_search_update_delete_end_to_end(plugin_module: ModuleType) -> Non
 
     after = await ctx.tools["list_rides"]["handler"]({})
     assert after["rides"] == []
+
+
+async def test_ride_spending_stats_end_to_end(plugin_module: ModuleType) -> None:
+    ctx = FakeContext()
+    plugin_module.register(ctx, db_path=":memory:")
+
+    for params in (
+        {"provider": "grab", "amount": 10, "date": "2026-04-01"},
+        {"provider": "grab", "amount": 15, "date": "2026-04-15"},
+        {"provider": "gojek", "amount": 8, "date": "2026-04-20"},
+    ):
+        await ctx.tools["log_ride"]["handler"](params)
+
+    stats = await ctx.tools["ride_spending_stats"]["handler"]({"group_by": "provider"})
+    assert stats["total"] == 33.0
+    assert stats["ride_count"] == 3
+    by_group = {g["group"]: g for g in stats["groups"]}
+    assert by_group["grab"]["total"] == 25.0
+    assert by_group["gojek"]["total"] == 8.0

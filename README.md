@@ -27,6 +27,14 @@ cd hermes-plugin-rides
 pip install -e ".[dev]"
 ```
 
+### Feedback loops
+
+```bash
+pytest          # run tests
+ty check        # type check
+ruff check .    # lint
+```
+
 ## License
 
 MIT

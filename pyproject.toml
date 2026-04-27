@@ -1,0 +1,62 @@
+[build-system]
+requires = ["setuptools>=68", "wheel"]
+build-backend = "setuptools.build_meta"
+
+[project]
+name = "hermes-plugin-rides"
+version = "0.1.0"
+description = "Hermes agent plugin for tracking ride-hailing expenses (Grab, Gojek, Zig) with Gmail sync, budget tracking, and spending analytics."
+readme = "README.md"
+license = { text = "MIT" }
+authors = [{ name = "amdlahir" }]
+requires-python = ">=3.10"
+dependencies = [
+    "aiosqlite>=0.20",
+    "httpx>=0.27",
+    "google-api-python-client>=2.130",
+    "google-auth>=2.30",
+    "google-auth-oauthlib>=1.2",
+    "google-generativeai>=0.7",
+    "pydantic>=2.7",
+]
+
+[project.optional-dependencies]
+dev = [
+    "pytest>=8",
+    "pytest-asyncio>=0.23",
+    "ty>=0.0.21",
+    "ruff>=0.6",
+]
+
+[project.urls]
+Homepage = "https://github.com/amdlahir/hermes-plugin-rides"
+Issues = "https://github.com/amdlahir/hermes-plugin-rides/issues"
+
+[tool.setuptools.packages.find]
+where = ["."]
+include = ["src*"]
+
+[tool.pytest.ini_options]
+testpaths = ["tests"]
+asyncio_mode = "auto"
+addopts = "-ra --strict-markers"
+pythonpath = ["."]
+
+[tool.ty.src]
+include = ["src", "tests", "__init__.py"]
+
+[tool.ty.rules]
+# Ignore missing stubs for optional third-party deps that may not be installed
+# in every environment (Gmail/Gemini SDKs are only needed in later phases).
+unresolved-import = "ignore"
+
+[tool.ruff]
+line-length = 100
+target-version = "py310"
+
+[tool.ruff.lint]
+select = ["E", "F", "I", "UP", "B", "SIM"]
+ignore = []
+
+[tool.ruff.lint.per-file-ignores]
+"tests/*" = ["B011"]

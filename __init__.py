@@ -10,6 +10,7 @@ import os
 from pathlib import Path
 from typing import Any
 
+from src import currency as _currency
 from src import db as _db
 from src.tools import rides as _rides_tools
 from src.tools import stats as _stats_tools
@@ -19,7 +20,12 @@ __version__ = "0.1.0"
 DEFAULT_DB_PATH = Path(os.path.expanduser("~/.hermes/plugins/rides/rides.db"))
 
 
-def register(ctx: Any, *, db_path: str | Path | None = None) -> None:
+def register(
+    ctx: Any,
+    *,
+    db_path: str | Path | None = None,
+    rate_fetcher: _currency.RateFetcher | None = None,
+) -> None:
     """Register the plugin's tools with the Hermes plugin context.
 
     Args:
@@ -27,8 +33,13 @@ def register(ctx: Any, *, db_path: str | Path | None = None) -> None:
             parameters, handler)``.
         db_path: Optional override for the SQLite database location. Defaults to
             ``~/.hermes/plugins/rides/rides.db``. Useful in tests (``":memory:"``).
+        rate_fetcher: Optional override for the FX rate fetcher. Defaults to the
+            live Frankfurter API client. Tests pass a fake to avoid the network.
     """
     path: str | Path = db_path if db_path is not None else DEFAULT_DB_PATH
+    fetcher: _currency.RateFetcher = (
+        rate_fetcher if rate_fetcher is not None else _currency.fetch_rate_from_api
+    )
 
     # Lazy-open a single shared connection on first tool invocation. We keep it
     # in a one-element dict so the closure can mutate it without `nonlocal`.
@@ -40,7 +51,9 @@ def register(ctx: Any, *, db_path: str | Path | None = None) -> None:
         return state["conn"]
 
     async def _log_ride(params: dict[str, Any]) -> dict[str, Any]:
-        return await _rides_tools.log_ride_handler(await _conn(), params)
+        return await _rides_tools.log_ride_handler(
+            await _conn(), params, rate_fetcher=fetcher
+        )
 
     async def _list_rides(params: dict[str, Any] | None = None) -> dict[str, Any]:
         return await _rides_tools.list_rides_handler(await _conn(), params)
@@ -49,7 +62,9 @@ def register(ctx: Any, *, db_path: str | Path | None = None) -> None:
         return await _rides_tools.search_rides_handler(await _conn(), params)
 
     async def _update_ride(params: dict[str, Any]) -> dict[str, Any]:
-        return await _rides_tools.update_ride_handler(await _conn(), params)
+        return await _rides_tools.update_ride_handler(
+            await _conn(), params, rate_fetcher=fetcher
+        )
 
     async def _delete_ride(params: dict[str, Any]) -> dict[str, Any]:
         return await _rides_tools.delete_ride_handler(await _conn(), params)

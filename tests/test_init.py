@@ -113,6 +113,25 @@ async def test_search_update_delete_end_to_end(plugin_module: ModuleType) -> Non
     assert after["rides"] == []
 
 
+async def test_log_ride_with_fx_normalizes_to_sgd(plugin_module: ModuleType) -> None:
+    """register() should accept a fake rate_fetcher and thread it through log_ride."""
+
+    async def fake_fx(_from, _to):
+        return 1.35
+
+    ctx = FakeContext()
+    plugin_module.register(ctx, db_path=":memory:", rate_fetcher=fake_fx)
+
+    result = await ctx.tools["log_ride"]["handler"](
+        {"provider": "grab", "amount": 10.0, "currency": "USD", "date": "2026-04-27"}
+    )
+    ride = result["ride"]
+    assert ride["amount"] == 10.0
+    assert ride["currency"] == "USD"
+    assert ride["normalized_amount"] == 13.5
+    assert ride["normalized_currency"] == "SGD"
+
+
 async def test_ride_spending_stats_end_to_end(plugin_module: ModuleType) -> None:
     ctx = FakeContext()
     plugin_module.register(ctx, db_path=":memory:")

@@ -30,6 +30,15 @@ CREATE TABLE IF NOT EXISTS rides (
 );
 CREATE INDEX IF NOT EXISTS idx_rides_date ON rides(date DESC);
 CREATE INDEX IF NOT EXISTS idx_rides_provider ON rides(provider);
+
+CREATE TABLE IF NOT EXISTS exchange_rates (
+    id INTEGER PRIMARY KEY AUTOINCREMENT,
+    from_currency TEXT NOT NULL,
+    to_currency TEXT NOT NULL,
+    rate REAL NOT NULL,
+    fetched_at TEXT NOT NULL,
+    UNIQUE(from_currency, to_currency)
+);
 """
 
 
@@ -214,6 +223,42 @@ _GROUP_BY_EXPR = {
     "category": "category",
     "month": "substr(date, 1, 7)",  # 'YYYY-MM'
 }
+
+
+async def get_cached_rate(
+    conn: aiosqlite.Connection, from_currency: Currency, to_currency: Currency
+) -> tuple[float, datetime] | None:
+    """Return (rate, fetched_at) for a currency pair, or None if not cached."""
+    cursor = await conn.execute(
+        "SELECT rate, fetched_at FROM exchange_rates "
+        "WHERE from_currency = ? AND to_currency = ?",
+        (from_currency.value, to_currency.value),
+    )
+    row = await cursor.fetchone()
+    if row is None:
+        return None
+    return float(row["rate"]), datetime.fromisoformat(row["fetched_at"])
+
+
+async def upsert_rate(
+    conn: aiosqlite.Connection,
+    from_currency: Currency,
+    to_currency: Currency,
+    rate: float,
+    fetched_at: datetime,
+) -> None:
+    """Insert or replace the cached rate for a currency pair."""
+    await conn.execute(
+        """
+        INSERT INTO exchange_rates (from_currency, to_currency, rate, fetched_at)
+        VALUES (?, ?, ?, ?)
+        ON CONFLICT(from_currency, to_currency) DO UPDATE SET
+            rate = excluded.rate,
+            fetched_at = excluded.fetched_at
+        """,
+        (from_currency.value, to_currency.value, rate, fetched_at.isoformat()),
+    )
+    await conn.commit()
 
 
 async def get_stats(

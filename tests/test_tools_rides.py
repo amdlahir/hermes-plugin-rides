@@ -141,6 +141,65 @@ async def test_update_ride_handler_returns_not_found_for_missing_id(conn) -> Non
     assert result == {"status": "not_found", "id": 999}
 
 
+async def test_log_ride_handler_normalizes_non_default_currency_to_sgd(conn) -> None:
+    async def fake_fx(_from, _to):
+        # USD -> SGD = 1.35
+        return 1.35
+
+    result = await rides_tools.log_ride_handler(
+        conn,
+        {"provider": "grab", "amount": 10.0, "currency": "USD", "date": "2026-04-27"},
+        rate_fetcher=fake_fx,
+    )
+    ride = result["ride"]
+    # Original is what the user paid.
+    assert ride["amount"] == 10.0
+    assert ride["currency"] == "USD"
+    # Normalized is in the analytics currency (SGD).
+    assert ride["normalized_amount"] == 13.5
+    assert ride["normalized_currency"] == "SGD"
+
+
+async def test_log_ride_handler_default_currency_skips_fetcher(conn) -> None:
+    async def boom(_from, _to):
+        raise AssertionError("should not fetch FX for SGD->SGD")
+
+    result = await rides_tools.log_ride_handler(
+        conn,
+        {"provider": "grab", "amount": 12.5, "date": "2026-04-27"},
+        rate_fetcher=boom,
+    )
+    ride = result["ride"]
+    assert ride["amount"] == 12.5
+    assert ride["normalized_amount"] == 12.5
+    assert ride["currency"] == "SGD"
+    assert ride["normalized_currency"] == "SGD"
+
+
+async def test_update_ride_handler_re_normalizes_amount_at_original_currency(conn) -> None:
+    async def fake_fx(_from, _to):
+        return 1.35
+
+    logged = await rides_tools.log_ride_handler(
+        conn,
+        {"provider": "grab", "amount": 10.0, "currency": "USD", "date": "2026-04-27"},
+        rate_fetcher=fake_fx,
+    )
+    ride_id = logged["ride"]["id"]
+
+    # Bump amount to 20 USD; normalized must follow at the same FX rate.
+    result = await rides_tools.update_ride_handler(
+        conn,
+        {"id": ride_id, "amount": 20.0},
+        rate_fetcher=fake_fx,
+    )
+    ride = result["ride"]
+    assert ride["amount"] == 20.0
+    assert ride["currency"] == "USD"
+    assert ride["normalized_amount"] == 27.0
+    assert ride["normalized_currency"] == "SGD"
+
+
 async def test_delete_ride_handler_removes_then_reports_not_found(conn) -> None:
     logged = await rides_tools.log_ride_handler(
         conn, {"provider": "grab", "amount": 10, "date": "2026-04-01"}

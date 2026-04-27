@@ -2,7 +2,7 @@
 
 from __future__ import annotations
 
-from datetime import date
+from datetime import date, datetime
 
 import pytest
 
@@ -246,3 +246,27 @@ async def test_get_stats_returns_empty_when_no_rides(conn) -> None:
 async def test_get_stats_rejects_invalid_group_by(conn) -> None:
     with pytest.raises(ValueError):
         await db.get_stats(conn, group_by="weekday")
+
+
+async def test_get_cached_rate_returns_none_when_missing(conn) -> None:
+    assert await db.get_cached_rate(conn, Currency.USD, Currency.SGD) is None
+
+
+async def test_upsert_rate_then_get_cached_rate_roundtrips(conn) -> None:
+    fetched = datetime(2026, 4, 27, 12, 0)
+    await db.upsert_rate(conn, Currency.USD, Currency.SGD, 1.35, fetched)
+
+    cached = await db.get_cached_rate(conn, Currency.USD, Currency.SGD)
+    assert cached is not None
+    assert cached[0] == 1.35
+    assert cached[1] == fetched
+
+
+async def test_upsert_rate_overwrites_existing_pair(conn) -> None:
+    await db.upsert_rate(conn, Currency.USD, Currency.SGD, 1.30, datetime(2026, 4, 25))
+    await db.upsert_rate(conn, Currency.USD, Currency.SGD, 1.40, datetime(2026, 4, 27))
+
+    cached = await db.get_cached_rate(conn, Currency.USD, Currency.SGD)
+    assert cached is not None
+    assert cached[0] == 1.40
+    assert cached[1] == datetime(2026, 4, 27)

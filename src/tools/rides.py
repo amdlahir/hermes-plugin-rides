@@ -11,8 +11,13 @@ from typing import Any
 
 import aiosqlite
 
+from src import currency as _currency
 from src import db
 from src.types import Category, Currency, Provider, Ride, RideSource
+
+# All ride totals normalize to this currency so analytics are comparable across
+# providers and trips. Hardcoded for Phase 3; configurable in a later phase.
+DEFAULT_CURRENCY = Currency.SGD
 
 LOG_RIDE_TOOL: dict[str, Any] = {
     "name": "log_ride",
@@ -70,6 +75,8 @@ def _ride_to_display(ride: Ride) -> dict[str, Any]:
         "provider": ride.provider.value,
         "amount": ride.original_amount_cents / 100,
         "currency": ride.original_currency.value,
+        "normalized_amount": ride.normalized_amount_cents / 100,
+        "normalized_currency": ride.normalized_currency.value,
         "date": ride.date.isoformat(),
         "pickup": ride.pickup,
         "dropoff": ride.dropoff,
@@ -79,17 +86,26 @@ def _ride_to_display(ride: Ride) -> dict[str, Any]:
 
 
 async def log_ride_handler(
-    conn: aiosqlite.Connection, params: dict[str, Any]
+    conn: aiosqlite.Connection,
+    params: dict[str, Any],
+    *,
+    rate_fetcher: _currency.RateFetcher = _currency.fetch_rate_from_api,
 ) -> dict[str, Any]:
-    currency = Currency(params.get("currency", Currency.SGD.value))
-    cents = _to_cents(params["amount"])
+    original_currency = Currency(params.get("currency", DEFAULT_CURRENCY.value))
+    original_cents = _to_cents(params["amount"])
+    normalized_cents = await _currency.convert_amount_cents(
+        conn,
+        original_cents,
+        original_currency,
+        DEFAULT_CURRENCY,
+        fetcher=rate_fetcher,
+    )
     ride = Ride(
         provider=Provider(params["provider"]),
-        original_amount_cents=cents,
-        original_currency=currency,
-        # Phase 1: no FX conversion yet — normalized mirrors original.
-        normalized_amount_cents=cents,
-        normalized_currency=currency,
+        original_amount_cents=original_cents,
+        original_currency=original_currency,
+        normalized_amount_cents=normalized_cents,
+        normalized_currency=DEFAULT_CURRENCY,
         date=date.fromisoformat(params["date"]),
         pickup=params.get("pickup"),
         dropoff=params.get("dropoff"),
@@ -183,17 +199,27 @@ async def search_rides_handler(
 
 
 async def update_ride_handler(
-    conn: aiosqlite.Connection, params: dict[str, Any]
+    conn: aiosqlite.Connection,
+    params: dict[str, Any],
+    *,
+    rate_fetcher: _currency.RateFetcher = _currency.fetch_rate_from_api,
 ) -> dict[str, Any]:
     ride_id = int(params["id"])
     fields: dict[str, Any] = {}
     if "category" in params:
         fields["category"] = Category(params["category"]).value
     if "amount" in params:
+        existing = await db.get_ride(conn, ride_id)
+        if existing is None:
+            return {"status": "not_found", "id": ride_id}
         cents = _to_cents(params["amount"])
-        # Phase 1: no FX, so normalized mirrors original on edits too.
         fields["original_amount_cents"] = cents
-        fields["normalized_amount_cents"] = cents
+        # Re-FX with the ride's immutable original_currency so a USD ride stays
+        # USD on disk but its SGD-normalized total stays accurate.
+        fields["normalized_amount_cents"] = await _currency.convert_amount_cents(
+            conn, cents, existing.original_currency, DEFAULT_CURRENCY,
+            fetcher=rate_fetcher,
+        )
     if "pickup" in params:
         fields["pickup"] = params["pickup"]
     if "dropoff" in params:

@@ -24,7 +24,7 @@ local SQLite database.
 ### Field conventions
 
 - **Amounts** are in major currency units in the tool API (e.g. `15.50` = $15.50). The plugin stores cents internally.
-- **Currency** defaults to `SGD`. Supported: `SGD`, `USD`, `MYR`.
+- **Currency** defaults to `SGD`. Supported: `SGD`, `USD`, `MYR`. Non-SGD amounts are auto-converted (Frankfurter, 24h-cached) so analytics totals are always in SGD. Tool responses include both `amount`/`currency` (what the user paid) and `normalized_amount`/`normalized_currency` (the SGD equivalent) — quote the original to the user; the SGD value is for stats.
 - **Date** is ISO `YYYY-MM-DD`. If the user says "today" or "yesterday", resolve it before calling.
 - **Category** is `personal` (default) or `work`.
 - **Provider** is one of `grab`, `gojek`, `zig`.
@@ -67,8 +67,8 @@ Provider and date are immutable — if the user got those wrong, delete the ride
 
 The stats tool returns `{group_by, groups: [{group, total, currency, count}], total, ride_count}` — `total`/`group.total` are in major currency units. Pick the relevant group(s) for the user's question rather than dumping the whole list.
 
-## Out of scope (Phases 3–6)
+## Out of scope (Phases 4–6)
 
-Email sync, screenshot parsing, budgets, and currency conversion ship in
-later phases. If the user asks for any of these, say so. (Spending stats
-landed in Phase 2.)
+Budgets, Gmail email sync, and screenshot parsing ship in later phases. If the
+user asks for any of these, say so. (Spending stats landed in Phase 2;
+multi-currency normalization landed in Phase 3.)

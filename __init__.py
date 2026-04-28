@@ -12,6 +12,7 @@ from typing import Any
 
 from src import currency as _currency
 from src import db as _db
+from src.tools import budget as _budget_tools
 from src.tools import rides as _rides_tools
 from src.tools import stats as _stats_tools
 
@@ -72,6 +73,12 @@ def register(
     async def _ride_spending_stats(params: dict[str, Any]) -> dict[str, Any]:
         return await _stats_tools.ride_spending_stats_handler(await _conn(), params)
 
+    async def _set_ride_budget(params: dict[str, Any]) -> dict[str, Any]:
+        return await _budget_tools.set_ride_budget_handler(await _conn(), params)
+
+    async def _get_budget_status(params: dict[str, Any] | None = None) -> dict[str, Any]:
+        return await _budget_tools.get_budget_status_handler(await _conn(), params)
+
     for descriptor, handler in (
         (_rides_tools.LOG_RIDE_TOOL, _log_ride),
         (_rides_tools.LIST_RIDES_TOOL, _list_rides),
@@ -79,6 +86,8 @@ def register(
         (_rides_tools.UPDATE_RIDE_TOOL, _update_ride),
         (_rides_tools.DELETE_RIDE_TOOL, _delete_ride),
         (_stats_tools.RIDE_SPENDING_STATS_TOOL, _ride_spending_stats),
+        (_budget_tools.SET_RIDE_BUDGET_TOOL, _set_ride_budget),
+        (_budget_tools.GET_BUDGET_STATUS_TOOL, _get_budget_status),
     ):
         ctx.register_tool(
             name=descriptor["name"],

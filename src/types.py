@@ -47,3 +47,11 @@ class Ride:
     manually_edited: bool = False
     id: int | None = None
     created_at: datetime | None = None
+
+
+@dataclass
+class Budget:
+    currency: Currency
+    monthly_limit_cents: int
+    alert_threshold: float
+    updated_at: datetime | None = None

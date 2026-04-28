@@ -20,6 +20,8 @@ local SQLite database.
 | `update_ride` | User wants to correct an existing ride's category, amount, pickup, or dropoff. Identify by id. |
 | `delete_ride` | User wants to remove a ride entirely. Identify by id. |
 | `ride_spending_stats` | User asks how much they've spent, or wants a breakdown by provider/category/month. Always pass `group_by`. |
+| `set_ride_budget` | User sets or changes a monthly ride budget. Amount is in major units; optional `alert_threshold` (default `0.8`). |
+| `get_budget_status` | User asks how they're tracking against their budget, or you want to check before reporting a spend total. Returns `status` ∈ `{no_budget, ok, alert, over_budget}`. |
 
 ### Field conventions
 
@@ -67,8 +69,26 @@ Provider and date are immutable — if the user got those wrong, delete the ride
 
 The stats tool returns `{group_by, groups: [{group, total, currency, count}], total, ride_count}` — `total`/`group.total` are in major currency units. Pick the relevant group(s) for the user's question rather than dumping the whole list.
 
-## Out of scope (Phases 4–6)
+**Setting a budget**
 
-Budgets, Gmail email sync, and screenshot parsing ship in later phases. If the
-user asks for any of these, say so. (Spending stats landed in Phase 2;
-multi-currency normalization landed in Phase 3.)
+> User: "Set my monthly ride budget to $200, alert me at 80%."
+> Agent: calls `set_ride_budget({monthly_limit: 200, alert_threshold: 0.8})`
+
+> User: "How am I doing on my ride budget this month?"
+> Agent: calls `get_budget_status()` and reports `spent`, `remaining`, and the percentage of the limit used.
+
+### Proactive budget alerts
+
+After a `log_ride` call, if the user has a budget set, call `get_budget_status` and:
+
+- If `status == "alert"`, mention you're at `<percentage>%` of the monthly budget.
+- If `status == "over_budget"`, flag clearly that they've gone over by `|remaining|`.
+- If `status == "ok"` or `"no_budget"`, stay quiet — don't volunteer status when nothing's worth saying.
+
+This keeps the experience lightweight: the agent only speaks up when the user benefits from knowing.
+
+## Out of scope (Phases 5–6)
+
+Gmail email sync and screenshot parsing ship in later phases. If the user asks
+for either, say so. (Spending stats landed in Phase 2; multi-currency
+normalization landed in Phase 3; monthly budgets landed in Phase 4.)

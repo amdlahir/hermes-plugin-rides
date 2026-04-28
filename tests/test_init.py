@@ -46,6 +46,8 @@ def test_register_registers_all_tools(plugin_module: ModuleType) -> None:
         "update_ride",
         "delete_ride",
         "ride_spending_stats",
+        "set_ride_budget",
+        "get_budget_status",
     }
     for tool in ctx.tools.values():
         assert callable(tool["handler"])
@@ -149,3 +151,24 @@ async def test_ride_spending_stats_end_to_end(plugin_module: ModuleType) -> None
     by_group = {g["group"]: g for g in stats["groups"]}
     assert by_group["grab"]["total"] == 25.0
     assert by_group["gojek"]["total"] == 8.0
+
+
+async def test_set_budget_then_get_budget_status_end_to_end(plugin_module: ModuleType) -> None:
+    ctx = FakeContext()
+    plugin_module.register(ctx, db_path=":memory:")
+
+    set_result = await ctx.tools["set_ride_budget"]["handler"](
+        {"monthly_limit": 200, "alert_threshold": 0.8}
+    )
+    assert set_result["status"] == "set"
+
+    await ctx.tools["log_ride"]["handler"](
+        {"provider": "grab", "amount": 170, "date": "2026-04-15"}
+    )
+
+    status = await ctx.tools["get_budget_status"]["handler"](
+        {"today": "2026-04-28"}
+    )
+    assert status["status"] == "alert"
+    assert status["spent"] == 170.0
+    assert status["alert"] is True

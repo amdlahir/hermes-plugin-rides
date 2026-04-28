@@ -270,3 +270,34 @@ async def test_upsert_rate_overwrites_existing_pair(conn) -> None:
     assert cached is not None
     assert cached[0] == 1.40
     assert cached[1] == datetime(2026, 4, 27)
+
+
+async def test_get_budget_returns_none_when_unset(conn) -> None:
+    assert await db.get_budget(conn, Currency.SGD) is None
+
+
+async def test_set_budget_then_get_budget_roundtrips(conn) -> None:
+    await db.set_budget(
+        conn,
+        currency=Currency.SGD,
+        monthly_limit_cents=20000,
+        alert_threshold=0.8,
+    )
+    budget = await db.get_budget(conn, Currency.SGD)
+    assert budget is not None
+    assert budget.currency is Currency.SGD
+    assert budget.monthly_limit_cents == 20000
+    assert budget.alert_threshold == 0.8
+
+
+async def test_set_budget_upserts_existing_row(conn) -> None:
+    await db.set_budget(
+        conn, currency=Currency.SGD, monthly_limit_cents=10000, alert_threshold=0.5
+    )
+    await db.set_budget(
+        conn, currency=Currency.SGD, monthly_limit_cents=30000, alert_threshold=0.9
+    )
+    budget = await db.get_budget(conn, Currency.SGD)
+    assert budget is not None
+    assert budget.monthly_limit_cents == 30000
+    assert budget.alert_threshold == 0.9

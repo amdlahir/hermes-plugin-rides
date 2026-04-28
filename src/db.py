@@ -2,13 +2,13 @@
 
 from __future__ import annotations
 
-from datetime import date, datetime
+from datetime import date, datetime, timezone
 from pathlib import Path
 from typing import Any
 
 import aiosqlite
 
-from src.types import Category, Currency, Provider, Ride, RideSource
+from src.types import Budget, Category, Currency, Provider, Ride, RideSource
 
 SCHEMA = """
 CREATE TABLE IF NOT EXISTS rides (
@@ -38,6 +38,14 @@ CREATE TABLE IF NOT EXISTS exchange_rates (
     rate REAL NOT NULL,
     fetched_at TEXT NOT NULL,
     UNIQUE(from_currency, to_currency)
+);
+
+CREATE TABLE IF NOT EXISTS budgets (
+    id INTEGER PRIMARY KEY AUTOINCREMENT,
+    currency TEXT NOT NULL UNIQUE,
+    monthly_limit_cents INTEGER NOT NULL,
+    alert_threshold REAL NOT NULL,
+    updated_at TEXT NOT NULL
 );
 """
 
@@ -259,6 +267,75 @@ async def upsert_rate(
         (from_currency.value, to_currency.value, rate, fetched_at.isoformat()),
     )
     await conn.commit()
+
+
+async def get_budget(
+    conn: aiosqlite.Connection, currency: Currency
+) -> Budget | None:
+    """Return the budget for a currency, or None if unset."""
+    cursor = await conn.execute(
+        "SELECT currency, monthly_limit_cents, alert_threshold, updated_at "
+        "FROM budgets WHERE currency = ?",
+        (currency.value,),
+    )
+    row = await cursor.fetchone()
+    if row is None:
+        return None
+    return Budget(
+        currency=Currency(row["currency"]),
+        monthly_limit_cents=int(row["monthly_limit_cents"]),
+        alert_threshold=float(row["alert_threshold"]),
+        updated_at=datetime.fromisoformat(row["updated_at"]),
+    )
+
+
+async def set_budget(
+    conn: aiosqlite.Connection,
+    *,
+    currency: Currency,
+    monthly_limit_cents: int,
+    alert_threshold: float,
+    updated_at: datetime | None = None,
+) -> None:
+    """Insert or replace the budget for a currency."""
+    when = (updated_at or datetime.now(timezone.utc)).isoformat()
+    await conn.execute(
+        """
+        INSERT INTO budgets (currency, monthly_limit_cents, alert_threshold, updated_at)
+        VALUES (?, ?, ?, ?)
+        ON CONFLICT(currency) DO UPDATE SET
+            monthly_limit_cents = excluded.monthly_limit_cents,
+            alert_threshold = excluded.alert_threshold,
+            updated_at = excluded.updated_at
+        """,
+        (currency.value, monthly_limit_cents, alert_threshold, when),
+    )
+    await conn.commit()
+
+
+async def get_total_spending_cents(
+    conn: aiosqlite.Connection,
+    *,
+    currency: Currency,
+    start_date: date,
+    end_date: date,
+) -> int:
+    """Sum normalized_amount_cents over [start_date, end_date] for the given currency.
+
+    Inclusive of both dates. Returns 0 if no rides match.
+    """
+    cursor = await conn.execute(
+        """
+        SELECT COALESCE(SUM(normalized_amount_cents), 0) AS total
+        FROM rides
+        WHERE normalized_currency = ?
+          AND date >= ? AND date <= ?
+        """,
+        (currency.value, start_date.isoformat(), end_date.isoformat()),
+    )
+    row = await cursor.fetchone()
+    assert row is not None
+    return int(row["total"])
 
 
 async def get_stats(

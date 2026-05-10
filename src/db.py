@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import json
 from datetime import date, datetime, timezone
 from pathlib import Path
 from typing import Any
@@ -46,6 +47,22 @@ CREATE TABLE IF NOT EXISTS budgets (
     monthly_limit_cents INTEGER NOT NULL,
     alert_threshold REAL NOT NULL,
     updated_at TEXT NOT NULL
+);
+
+CREATE TABLE IF NOT EXISTS sync_state (
+    id INTEGER PRIMARY KEY CHECK (id = 1),
+    last_sync_at TEXT,
+    email_sync_enabled INTEGER NOT NULL DEFAULT 0
+);
+INSERT OR IGNORE INTO sync_state (id, last_sync_at, email_sync_enabled)
+VALUES (1, NULL, 0);
+
+CREATE TABLE IF NOT EXISTS sync_logs (
+    id INTEGER PRIMARY KEY AUTOINCREMENT,
+    timestamp TEXT NOT NULL,
+    emails_processed INTEGER NOT NULL,
+    rides_created INTEGER NOT NULL,
+    errors TEXT
 );
 """
 
@@ -390,3 +407,60 @@ async def get_stats(
         }
         for row in rows
     ]
+
+
+# --- Gmail sync state ---------------------------------------------------
+
+
+async def get_sync_state(conn: aiosqlite.Connection) -> dict[str, Any]:
+    """Return the singleton sync_state row as a plain dict.
+
+    Keys: ``last_sync_at`` (datetime | None, UTC), ``email_sync_enabled`` (bool).
+    """
+    cursor = await conn.execute(
+        "SELECT last_sync_at, email_sync_enabled FROM sync_state WHERE id = 1"
+    )
+    row = await cursor.fetchone()
+    assert row is not None, "sync_state singleton row missing — init_db should seed it"
+    raw_ts = row["last_sync_at"]
+    last_sync_at = datetime.fromisoformat(raw_ts) if raw_ts else None
+    return {
+        "last_sync_at": last_sync_at,
+        "email_sync_enabled": bool(row["email_sync_enabled"]),
+    }
+
+
+async def set_email_sync_enabled(conn: aiosqlite.Connection, enabled: bool) -> None:
+    await conn.execute(
+        "UPDATE sync_state SET email_sync_enabled = ? WHERE id = 1",
+        (int(enabled),),
+    )
+    await conn.commit()
+
+
+async def update_last_sync_at(conn: aiosqlite.Connection, when: datetime) -> None:
+    await conn.execute(
+        "UPDATE sync_state SET last_sync_at = ? WHERE id = 1",
+        (when.isoformat(),),
+    )
+    await conn.commit()
+
+
+async def record_sync_log(
+    conn: aiosqlite.Connection,
+    *,
+    timestamp: datetime,
+    emails_processed: int,
+    rides_created: int,
+    errors: list[str] | None,
+) -> None:
+    """Append a row to sync_logs. ``errors`` is JSON-encoded or stored as NULL."""
+    encoded = json.dumps(errors) if errors else None
+    await conn.execute(
+        """
+        INSERT INTO sync_logs (timestamp, emails_processed, rides_created, errors)
+        VALUES (?, ?, ?, ?)
+        """,
+        (timestamp.isoformat(), emails_processed, rides_created, encoded),
+    )
+    await conn.commit()

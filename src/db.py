@@ -112,6 +112,44 @@ async def add_ride(conn: aiosqlite.Connection, ride: Ride) -> int:
     return new_id
 
 
+async def add_ride_if_new(conn: aiosqlite.Connection, ride: Ride) -> int | None:
+    """Insert a ride, skipping if its raw_email_id already exists.
+
+    Returns the new id, or None if the row was a duplicate (UNIQUE conflict on
+    raw_email_id). Used by the Gmail sync flow so re-runs are idempotent.
+    """
+    cursor = await conn.execute(
+        """
+        INSERT OR IGNORE INTO rides (
+            provider, original_amount_cents, original_currency,
+            normalized_amount_cents, normalized_currency,
+            date, pickup, dropoff, category, source,
+            raw_email_id, confidence, manually_edited
+        )
+        VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+        """,
+        (
+            ride.provider.value,
+            ride.original_amount_cents,
+            ride.original_currency.value,
+            ride.normalized_amount_cents,
+            ride.normalized_currency.value,
+            ride.date.isoformat(),
+            ride.pickup,
+            ride.dropoff,
+            ride.category.value,
+            ride.source.value,
+            ride.raw_email_id,
+            ride.confidence,
+            int(ride.manually_edited),
+        ),
+    )
+    await conn.commit()
+    if cursor.rowcount == 0:
+        return None
+    return cursor.lastrowid
+
+
 def _row_to_ride(row: Any) -> Ride:
     created_raw = row["created_at"]
     created_at: datetime | None = None

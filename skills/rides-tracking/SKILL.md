@@ -22,6 +22,7 @@ local SQLite database.
 | `ride_spending_stats` | User asks how much they've spent, or wants a breakdown by provider/category/month. Always pass `group_by`. |
 | `set_ride_budget` | User sets or changes a monthly ride budget. Amount is in major units; optional `alert_threshold` (default `0.8`). |
 | `get_budget_status` | User asks how they're tracking against their budget, or you want to check before reporting a spend total. Returns `status` ∈ `{no_budget, ok, alert, over_budget}`. |
+| `sync_ride_receipts` | User asks to import ride receipts from Gmail ("sync my Grab receipts", "pull last month's rides from email"). Optional `provider` filter and `months` lookback. Requires the **google-workspace** Hermes skill to be set up first. |
 
 ### Field conventions
 
@@ -87,8 +88,31 @@ After a `log_ride` call, if the user has a budget set, call `get_budget_status` 
 
 This keeps the experience lightweight: the agent only speaks up when the user benefits from knowing.
 
-## Out of scope (Phases 5–6)
+### Syncing receipts from Gmail
 
-Gmail email sync and screenshot parsing ship in later phases. If the user asks
-for either, say so. (Spending stats landed in Phase 2; multi-currency
-normalization landed in Phase 3; monthly budgets landed in Phase 4.)
+`sync_ride_receipts` pulls receipts from `no-reply@grab.com`,
+`no-reply@invoicing.gojek.com`, and `noreply@cdgtaxi.com.sg`, parses them, and
+logs each as a ride. Dedup is automatic via the email message id, so re-running
+is safe.
+
+Prerequisite: the **google-workspace** Hermes skill must be authenticated
+(`python ~/.hermes/skills/productivity/google-workspace/scripts/setup.py
+--check` returns `AUTHENTICATED`). If it isn't, the tool returns an error
+asking the user to run the setup flow — load that skill and walk them through
+it instead of attempting OAuth from this plugin.
+
+Example flows:
+
+> User: "Sync my Grab receipts from the last month."
+> Agent: calls `sync_ride_receipts({provider: "grab", months: 1})` and reports
+> the count of new rides and any parse errors.
+
+> User: "Pull any new ride receipts from email."
+> Agent: calls `sync_ride_receipts({})` — uses the watermark from the last sync.
+
+## Out of scope
+
+Screenshot parsing ships in a later phase. If the user asks for it, say so.
+(Spending stats landed in Phase 2; multi-currency normalization landed in
+Phase 3; monthly budgets landed in Phase 4; Gmail receipt sync landed in
+Phase 5.)

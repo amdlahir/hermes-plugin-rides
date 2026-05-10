@@ -41,6 +41,7 @@ def register(
     from .src.tools import budget as _budget_tools
     from .src.tools import rides as _rides_tools
     from .src.tools import stats as _stats_tools
+    from .src.tools import sync as _sync_tools
 
     path: str | Path = db_path if db_path is not None else DEFAULT_DB_PATH
     fetcher: _currency.RateFetcher = (
@@ -84,6 +85,11 @@ def register(
     async def _get_budget_status(params: dict[str, Any] | None = None) -> dict[str, Any]:
         return await _budget_tools.get_budget_status_handler(await _conn(), params)
 
+    async def _sync_ride_receipts(params: dict[str, Any] | None = None) -> dict[str, Any]:
+        return await _sync_tools.sync_ride_receipts_handler(
+            await _conn(), params, rate_fetcher=fetcher
+        )
+
     for descriptor, handler in (
         (_rides_tools.LOG_RIDE_TOOL, _log_ride),
         (_rides_tools.LIST_RIDES_TOOL, _list_rides),
@@ -93,6 +99,7 @@ def register(
         (_stats_tools.RIDE_SPENDING_STATS_TOOL, _ride_spending_stats),
         (_budget_tools.SET_RIDE_BUDGET_TOOL, _set_ride_budget),
         (_budget_tools.GET_BUDGET_STATUS_TOOL, _get_budget_status),
+        (_sync_tools.SYNC_RIDE_RECEIPTS_TOOL, _sync_ride_receipts),
     ):
         ctx.register_tool(
             name=descriptor["name"],

@@ -58,6 +58,7 @@ def test_register_registers_all_tools(plugin_module: ModuleType) -> None:
         "ride_spending_stats",
         "set_ride_budget",
         "get_budget_status",
+        "sync_ride_receipts",
     }
     for tool in ctx.tools.values():
         assert callable(tool["handler"])

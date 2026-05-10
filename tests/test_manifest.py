@@ -25,6 +25,7 @@ EXPECTED_TOOLS = {
     "ride_spending_stats",
     "set_ride_budget",
     "get_budget_status",
+    "sync_ride_receipts",
 }
 
 

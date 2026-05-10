@@ -14,7 +14,6 @@ from __future__ import annotations
 
 import subprocess
 import sys
-import textwrap
 from pathlib import Path
 
 PROJECT_ROOT = Path(__file__).resolve().parent.parent
@@ -75,7 +74,7 @@ print("LOAD_OK")
 
 
 def test_register_succeeds_under_namespaced_loader() -> None:
-    """All 8 tools must register when ``register()`` runs under the real loader.
+    """All 9 tools must register when ``register()`` runs under the real loader.
 
     Even if the top-level entrypoint loads, internal modules that use absolute
     ``from src import …`` imports will collide with any other plugin that also
@@ -107,6 +106,7 @@ module.register(ctx, db_path=":memory:")
 expected = {
     "log_ride", "list_rides", "search_rides", "update_ride", "delete_ride",
     "ride_spending_stats", "set_ride_budget", "get_budget_status",
+    "sync_ride_receipts",
 }
 got = set(ctx.tools)
 assert got == expected, f"tool set mismatch: missing={expected - got}, extra={got - expected}"

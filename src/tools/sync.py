@@ -11,6 +11,7 @@ from __future__ import annotations
 import asyncio
 import json
 import os
+import sys
 from collections.abc import Callable
 from datetime import date, datetime, timedelta, timezone
 from email.utils import parsedate_to_datetime
@@ -106,6 +107,11 @@ def _gws_script_path() -> Path:
     return home / "skills" / "productivity" / "google-workspace" / "scripts" / "google_api.py"
 
 
+def _hermes_python() -> str:
+    """Resolve the Hermes venv Python — prefer HERMES_PYTHON env var."""
+    return os.environ.get("HERMES_PYTHON") or sys.executable
+
+
 def _gws_setup_path() -> Path:
     home = Path(os.environ.get("HERMES_HOME", str(Path.home() / ".hermes")))
     return home / "skills" / "productivity" / "google-workspace" / "scripts" / "setup.py"
@@ -116,7 +122,7 @@ class GwsCliGmailReader:
 
     async def _run_json(self, script: Path, *args: str) -> Any:
         proc = await asyncio.create_subprocess_exec(
-            "python",
+            _hermes_python(),
             str(script),
             *args,
             stdout=asyncio.subprocess.PIPE,
@@ -135,7 +141,7 @@ class GwsCliGmailReader:
 
     async def check_auth(self) -> bool:
         proc = await asyncio.create_subprocess_exec(
-            "python",
+            _hermes_python(),
             str(_gws_setup_path()),
             "--check",
             stdout=asyncio.subprocess.PIPE,

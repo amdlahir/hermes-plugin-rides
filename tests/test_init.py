@@ -7,7 +7,12 @@ from typing import Any
 
 
 class FakeContext:
-    """Minimal stand-in for a Hermes PluginContext."""
+    """Minimal stand-in for ``hermes_cli.plugins.PluginContext``.
+
+    Mirrors the real ``register_tool(name, toolset, schema, handler, …)``
+    signature (hermes_cli/plugins.py:296) so that the plugin's ``register()``
+    is exercised against the contract the agent will actually call it with.
+    """
 
     def __init__(self) -> None:
         self.tools: dict[str, dict[str, Any]] = {}
@@ -16,13 +21,18 @@ class FakeContext:
         self,
         *,
         name: str,
-        description: str,
-        parameters: dict[str, Any],
+        toolset: str,
+        schema: dict[str, Any],
         handler: Any,
+        check_fn: Any | None = None,
+        requires_env: list[Any] | None = None,
+        is_async: bool = False,
+        description: str = "",
+        emoji: str = "",
     ) -> None:
         self.tools[name] = {
-            "description": description,
-            "parameters": parameters,
+            "toolset": toolset,
+            "schema": schema,
             "handler": handler,
         }
 
@@ -51,8 +61,13 @@ def test_register_registers_all_tools(plugin_module: ModuleType) -> None:
     }
     for tool in ctx.tools.values():
         assert callable(tool["handler"])
-        assert isinstance(tool["parameters"], dict)
-        assert tool["parameters"]["type"] == "object"
+        assert tool["toolset"] == "rides"
+        assert isinstance(tool["schema"], dict)
+        assert tool["schema"]["parameters"]["type"] == "object"
+        # The schema dict carries the public name/description/parameters that
+        # the agent surfaces in its tool catalog.
+        assert "name" in tool["schema"]
+        assert "description" in tool["schema"]
 
 
 async def test_log_ride_then_list_rides_end_to_end(plugin_module: ModuleType) -> None:

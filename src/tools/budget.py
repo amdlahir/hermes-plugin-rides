@@ -13,8 +13,8 @@ from typing import Any
 
 import aiosqlite
 
-from src import db
-from src.types import Currency
+from .. import db
+from ..types import Currency
 
 # Same default as the rides tool — single source of truth would be nicer once
 # we add a real config layer (Phase 5/6 territory).

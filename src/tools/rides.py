@@ -11,9 +11,9 @@ from typing import Any
 
 import aiosqlite
 
-from src import currency as _currency
-from src import db
-from src.types import Category, Currency, Provider, Ride, RideSource
+from .. import currency as _currency
+from .. import db
+from ..types import Category, Currency, Provider, Ride, RideSource
 
 # All ride totals normalize to this currency so analytics are comparable across
 # providers and trips. Hardcoded for Phase 3; configurable in a later phase.

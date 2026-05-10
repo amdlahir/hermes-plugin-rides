@@ -12,7 +12,7 @@ from typing import Any
 
 import aiosqlite
 
-from src import db
+from .. import db
 
 _VALID_GROUP_BY = ("provider", "category", "month")
 

@@ -8,7 +8,7 @@ from typing import Any
 
 import aiosqlite
 
-from src.types import Budget, Category, Currency, Provider, Ride, RideSource
+from .types import Budget, Category, Currency, Provider, Ride, RideSource
 
 SCHEMA = """
 CREATE TABLE IF NOT EXISTS rides (

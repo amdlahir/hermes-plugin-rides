@@ -2,16 +2,14 @@ name: hermes-plugin-rides
 version: 0.1.0
 description: "Hermes agent plugin for tracking ride-hailing expenses — Grab, Gojek, Zig — with Gmail sync, budget tracking, and spending analytics"
 author: amdlahir
-license: MIT
+kind: standalone
 
-entrypoint: __init__.py
-
-skills:
-  - skills/rides-tracking
-
-dependencies:
-  - python>=3.9
-
-permissions:
-  - gmail.read
-  - storage.local
+provides_tools:
+  - log_ride
+  - list_rides
+  - search_rides
+  - update_ride
+  - delete_ride
+  - ride_spending_stats
+  - set_ride_budget
+  - get_budget_status

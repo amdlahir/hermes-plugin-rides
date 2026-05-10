@@ -12,8 +12,8 @@ from datetime import datetime, timedelta, timezone
 import aiosqlite
 import httpx
 
-from src import db
-from src.types import Currency
+from . import db
+from .types import Currency
 
 CACHE_TTL = timedelta(hours=24)
 FRANKFURTER_BASE = "https://api.frankfurter.dev/v1"

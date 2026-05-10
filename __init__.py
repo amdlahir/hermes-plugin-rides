@@ -10,12 +10,6 @@ import os
 from pathlib import Path
 from typing import Any
 
-from src import currency as _currency
-from src import db as _db
-from src.tools import budget as _budget_tools
-from src.tools import rides as _rides_tools
-from src.tools import stats as _stats_tools
-
 __version__ = "0.1.0"
 
 DEFAULT_DB_PATH = Path(os.path.expanduser("~/.hermes/plugins/rides/rides.db"))
@@ -25,18 +19,29 @@ def register(
     ctx: Any,
     *,
     db_path: str | Path | None = None,
-    rate_fetcher: _currency.RateFetcher | None = None,
+    rate_fetcher: Any | None = None,
 ) -> None:
     """Register the plugin's tools with the Hermes plugin context.
 
     Args:
-        ctx: Hermes ``PluginContext``. Must expose ``register_tool(name, description,
-            parameters, handler)``.
+        ctx: Hermes ``PluginContext``. Must expose ``register_tool(name, toolset,
+            schema, handler, …)`` matching ``hermes_cli/plugins.py:296``.
         db_path: Optional override for the SQLite database location. Defaults to
             ``~/.hermes/plugins/rides/rides.db``. Useful in tests (``":memory:"``).
         rate_fetcher: Optional override for the FX rate fetcher. Defaults to the
             live Frankfurter API client. Tests pass a fake to avoid the network.
     """
+    # Imports are deferred to register() so that pytest's collection of the
+    # rootdir __init__.py does not require the package to already be wired up
+    # under the namespaced loader. Under hermes-agent's PluginManager,
+    # ``__package__`` is set to ``hermes_plugins.rides`` before exec_module,
+    # making these relative imports resolve correctly.
+    from .src import currency as _currency
+    from .src import db as _db
+    from .src.tools import budget as _budget_tools
+    from .src.tools import rides as _rides_tools
+    from .src.tools import stats as _stats_tools
+
     path: str | Path = db_path if db_path is not None else DEFAULT_DB_PATH
     fetcher: _currency.RateFetcher = (
         rate_fetcher if rate_fetcher is not None else _currency.fetch_rate_from_api
@@ -91,7 +96,7 @@ def register(
     ):
         ctx.register_tool(
             name=descriptor["name"],
-            description=descriptor["description"],
-            parameters=descriptor["parameters"],
+            toolset="rides",
+            schema=descriptor,
             handler=handler,
         )

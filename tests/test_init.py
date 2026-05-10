@@ -71,6 +71,32 @@ def test_register_registers_all_tools(plugin_module: ModuleType) -> None:
         assert "description" in tool["schema"]
 
 
+async def test_handlers_accept_extra_dispatcher_kwargs(plugin_module: ModuleType) -> None:
+    """hermes-agent's tool dispatcher passes extras like ``task_id`` to every
+    handler. Closures must absorb them or every tool call dies with a TypeError
+    before reaching the real handler. See logs/errors.log around 2026-05-10."""
+    ctx = FakeContext()
+    plugin_module.register(ctx, db_path=":memory:")
+
+    for tool_name in (
+        "log_ride", "list_rides", "search_rides", "update_ride", "delete_ride",
+        "ride_spending_stats", "set_ride_budget", "get_budget_status",
+        "sync_ride_receipts",
+    ):
+        handler = ctx.tools[tool_name]["handler"]
+        # We don't care if the handler errors on bogus params — only that it
+        # doesn't reject the extra kwarg before the real call site sees it.
+        try:
+            await handler({}, task_id="abc-123", trace_id="xyz")
+        except TypeError as e:
+            if "unexpected keyword argument" in str(e):
+                raise AssertionError(
+                    f"{tool_name} handler rejects extra dispatcher kwargs: {e}"
+                ) from e
+        except Exception:
+            pass  # business-logic failures are fine; we only assert no kwarg-rejection
+
+
 async def test_log_ride_then_list_rides_end_to_end(plugin_module: ModuleType) -> None:
     """Drive the registered handlers end-to-end against an in-memory DB."""
     ctx = FakeContext()

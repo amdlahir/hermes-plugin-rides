@@ -57,35 +57,39 @@ def register(
             state["conn"] = await _db.init_db(path)
         return state["conn"]
 
-    async def _log_ride(params: dict[str, Any]) -> dict[str, Any]:
+    async def _log_ride(params: dict[str, Any], **_kw: Any) -> dict[str, Any]:
         return await _rides_tools.log_ride_handler(
             await _conn(), params, rate_fetcher=fetcher
         )
 
-    async def _list_rides(params: dict[str, Any] | None = None) -> dict[str, Any]:
+    async def _list_rides(params: dict[str, Any] | None = None, **_kw: Any) -> dict[str, Any]:
         return await _rides_tools.list_rides_handler(await _conn(), params)
 
-    async def _search_rides(params: dict[str, Any] | None = None) -> dict[str, Any]:
+    async def _search_rides(params: dict[str, Any] | None = None, **_kw: Any) -> dict[str, Any]:
         return await _rides_tools.search_rides_handler(await _conn(), params)
 
-    async def _update_ride(params: dict[str, Any]) -> dict[str, Any]:
+    async def _update_ride(params: dict[str, Any], **_kw: Any) -> dict[str, Any]:
         return await _rides_tools.update_ride_handler(
             await _conn(), params, rate_fetcher=fetcher
         )
 
-    async def _delete_ride(params: dict[str, Any]) -> dict[str, Any]:
+    async def _delete_ride(params: dict[str, Any], **_kw: Any) -> dict[str, Any]:
         return await _rides_tools.delete_ride_handler(await _conn(), params)
 
-    async def _ride_spending_stats(params: dict[str, Any]) -> dict[str, Any]:
+    async def _ride_spending_stats(params: dict[str, Any], **_kw: Any) -> dict[str, Any]:
         return await _stats_tools.ride_spending_stats_handler(await _conn(), params)
 
-    async def _set_ride_budget(params: dict[str, Any]) -> dict[str, Any]:
+    async def _set_ride_budget(params: dict[str, Any], **_kw: Any) -> dict[str, Any]:
         return await _budget_tools.set_ride_budget_handler(await _conn(), params)
 
-    async def _get_budget_status(params: dict[str, Any] | None = None) -> dict[str, Any]:
+    async def _get_budget_status(
+        params: dict[str, Any] | None = None, **_kw: Any
+    ) -> dict[str, Any]:
         return await _budget_tools.get_budget_status_handler(await _conn(), params)
 
-    async def _sync_ride_receipts(params: dict[str, Any] | None = None) -> dict[str, Any]:
+    async def _sync_ride_receipts(
+        params: dict[str, Any] | None = None, **_kw: Any
+    ) -> dict[str, Any]:
         return await _sync_tools.sync_ride_receipts_handler(
             await _conn(), params, rate_fetcher=fetcher
         )
@@ -106,4 +110,5 @@ def register(
             toolset="rides",
             schema=descriptor,
             handler=handler,
+            is_async=True,
         )

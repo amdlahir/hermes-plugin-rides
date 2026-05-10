@@ -45,10 +45,15 @@ GOJEK_SENDER = "no-reply@invoicing.gojek.com"
 ZIG_SENDER = "noreply@cdgtaxi.com.sg"
 
 
-def _grab_msg(msg_id: str, *, sgd: str = "12.50", date_ms: int = 1711929600000) -> dict:
+# RFC 2822 date format mirrors what the gws CLI returns from the email
+# ``Date:`` header. 2024-04-01 in UTC.
+_DEFAULT_RFC2822 = "Mon, 01 Apr 2024 00:00:00 +0000"
+
+
+def _grab_msg(msg_id: str, *, sgd: str = "12.50", date: str = _DEFAULT_RFC2822) -> dict:
     return {
         "id": msg_id,
-        "internalDate": str(date_ms),
+        "date": date,
         "body": (
             f"Grab E-Receipt\nTotal Paid\nSGD {sgd}\nYour Trip\n"
             "2.5 km\nOrchard Road\n9:00PM\nBugis Junction\n9:15PM"
@@ -59,7 +64,7 @@ def _grab_msg(msg_id: str, *, sgd: str = "12.50", date_ms: int = 1711929600000) 
 def _grab_msg_myr(msg_id: str, *, rm: str = "12.50") -> dict:
     return {
         "id": msg_id,
-        "internalDate": "1711929600000",
+        "date": _DEFAULT_RFC2822,
         "body": (
             f"Grab E-Receipt\nTotal Paid\nRM{rm}\nYour Trip\n"
             "5.0 km\nKLCC\n2:00PM\nBukit Bintang\n2:20PM"
@@ -70,7 +75,7 @@ def _grab_msg_myr(msg_id: str, *, rm: str = "12.50") -> dict:
 def _gojek_msg(msg_id: str) -> dict:
     return {
         "id": msg_id,
-        "internalDate": "1711929600000",
+        "date": _DEFAULT_RFC2822,
         "body": "Gojek trip receipt\nFare: S$8.50\nFrom: Marina Bay Sands\nDestination: Bugis",
     }
 
@@ -126,6 +131,41 @@ async def test_syncs_grab_receipts_and_inserts_rides(conn) -> None:
     assert len(rides) == 2
     assert {r.raw_email_id for r in rides} == {"a1", "a2"}
     assert all(r.source.value == "email" for r in rides)
+
+
+async def test_ride_date_comes_from_email_date_header_not_epoch(conn) -> None:
+    """Regression: gws CLI returns the email Date header as ``date`` (RFC 2822).
+    A previous bug read ``internalDate`` instead, leaving every ride at
+    1970-01-01."""
+    from datetime import date as _d
+
+    msg = _grab_msg("d1", date="Sat, 27 Apr 2026 14:30:00 +0800")
+    reader = FakeGmailReader(messages={"d1": msg}, per_provider={GRAB_SENDER: ["d1"]})
+
+    await sync_ride_receipts_handler(
+        conn, {"provider": "grab"}, reader=reader, rate_fetcher=_no_fx
+    )
+
+    rides = await db.list_rides(conn, limit=10)
+    # 2026-04-27 14:30 +08:00 → 2026-04-27 06:30 UTC → 2026-04-27 in UTC
+    assert rides[0].date == _d(2026, 4, 27)
+
+
+async def test_falls_back_to_now_when_email_date_missing(conn) -> None:
+    msg = _grab_msg("nodate")
+    msg.pop("date")
+    reader = FakeGmailReader(messages={"nodate": msg}, per_provider={GRAB_SENDER: ["nodate"]})
+
+    await sync_ride_receipts_handler(
+        conn, {"provider": "grab"}, reader=reader, rate_fetcher=_no_fx,
+        now=lambda: datetime(2026, 5, 10, tzinfo=timezone.utc),
+    )
+
+    rides = await db.list_rides(conn, limit=10)
+    assert rides[0].date.year == 2026
+    assert rides[0].date.month == 5
+    # Anything but the epoch sentinel — the bug we're guarding against.
+    assert rides[0].date.year != 1970
 
 
 async def test_dedup_via_raw_email_id_on_resync(conn) -> None:

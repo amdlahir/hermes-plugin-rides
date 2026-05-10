@@ -13,6 +13,7 @@ import json
 import os
 from collections.abc import Callable
 from datetime import date, datetime, timedelta, timezone
+from email.utils import parsedate_to_datetime
 from pathlib import Path
 from typing import Any, Protocol
 
@@ -172,6 +173,22 @@ def _ms_to_utc_date(ms_str: str) -> date:
     return datetime.fromtimestamp(int(ms_str) / 1000, tz=timezone.utc).date()
 
 
+def _parse_gws_date(raw: str | None, fallback: datetime) -> datetime:
+    """Parse the ``date`` field returned by the google-workspace CLI.
+
+    The gws CLI returns the email's RFC 2822 ``Date:`` header verbatim
+    (e.g. ``"Mon, 27 Apr 2026 14:30:00 +0800"``). Returns the fallback
+    if ``raw`` is empty or unparseable so we don't lose a ride entirely
+    over a malformed timestamp.
+    """
+    if not raw:
+        return fallback
+    try:
+        return parsedate_to_datetime(raw)
+    except (TypeError, ValueError):
+        return fallback
+
+
 # --- Handler ----------------------------------------------------------
 
 
@@ -240,12 +257,16 @@ async def sync_ride_receipts_handler(
 
             total_processed += 1
             body = detail.get("body") or ""
-            internal_date = str(detail.get("internalDate") or "0")
+            # The gws CLI returns the email's RFC 2822 ``Date:`` header as
+            # ``date``. Fall back to "now" rather than 1970-01-01 if the
+            # header is missing or unparseable.
+            email_dt = _parse_gws_date(detail.get("date"), now())
+            internal_date_ms = str(int(email_dt.timestamp() * 1000))
             if not body:
                 errors.append(f"empty body for message {msg_id}")
                 continue
 
-            result = parser(body, internal_date)
+            result = parser(body, internal_date_ms)
             if result["status"] == "skipped":
                 continue
             if result["status"] == "failed":
@@ -267,7 +288,7 @@ async def sync_ride_receipts_handler(
                 original_currency=original_currency,
                 normalized_amount_cents=normalized_cents,
                 normalized_currency=DEFAULT_CURRENCY,
-                date=_ms_to_utc_date(internal_date),
+                date=email_dt.astimezone(timezone.utc).date(),
                 pickup=data["pickup"],
                 dropoff=data["dropoff"],
                 category=Category.PERSONAL,

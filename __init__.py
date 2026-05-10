@@ -6,6 +6,7 @@ budget tracking, and spending analytics.
 
 from __future__ import annotations
 
+import json
 import os
 from pathlib import Path
 from typing import Any
@@ -57,41 +58,60 @@ def register(
             state["conn"] = await _db.init_db(path)
         return state["conn"]
 
-    async def _log_ride(params: dict[str, Any], **_kw: Any) -> dict[str, Any]:
-        return await _rides_tools.log_ride_handler(
-            await _conn(), params, rate_fetcher=fetcher
+    # hermes-agent's tool dispatcher places the handler's return value directly
+    # into the OpenAI tool message ``content`` field, which must be a string.
+    # Strict OpenAI-compat providers (e.g. z.ai's coding/paas/v4 endpoint)
+    # reject a JSON object there with HTTP 400 / code 1210. Serialize here.
+    def _as_json(result: dict[str, Any]) -> str:
+        return json.dumps(result, ensure_ascii=False, default=str)
+
+    async def _log_ride(params: dict[str, Any], **_kw: Any) -> str:
+        return _as_json(
+            await _rides_tools.log_ride_handler(
+                await _conn(), params, rate_fetcher=fetcher
+            )
         )
 
-    async def _list_rides(params: dict[str, Any] | None = None, **_kw: Any) -> dict[str, Any]:
-        return await _rides_tools.list_rides_handler(await _conn(), params)
+    async def _list_rides(params: dict[str, Any] | None = None, **_kw: Any) -> str:
+        return _as_json(await _rides_tools.list_rides_handler(await _conn(), params))
 
-    async def _search_rides(params: dict[str, Any] | None = None, **_kw: Any) -> dict[str, Any]:
-        return await _rides_tools.search_rides_handler(await _conn(), params)
+    async def _search_rides(params: dict[str, Any] | None = None, **_kw: Any) -> str:
+        return _as_json(await _rides_tools.search_rides_handler(await _conn(), params))
 
-    async def _update_ride(params: dict[str, Any], **_kw: Any) -> dict[str, Any]:
-        return await _rides_tools.update_ride_handler(
-            await _conn(), params, rate_fetcher=fetcher
+    async def _update_ride(params: dict[str, Any], **_kw: Any) -> str:
+        return _as_json(
+            await _rides_tools.update_ride_handler(
+                await _conn(), params, rate_fetcher=fetcher
+            )
         )
 
-    async def _delete_ride(params: dict[str, Any], **_kw: Any) -> dict[str, Any]:
-        return await _rides_tools.delete_ride_handler(await _conn(), params)
+    async def _delete_ride(params: dict[str, Any], **_kw: Any) -> str:
+        return _as_json(await _rides_tools.delete_ride_handler(await _conn(), params))
 
-    async def _ride_spending_stats(params: dict[str, Any], **_kw: Any) -> dict[str, Any]:
-        return await _stats_tools.ride_spending_stats_handler(await _conn(), params)
+    async def _ride_spending_stats(params: dict[str, Any], **_kw: Any) -> str:
+        return _as_json(
+            await _stats_tools.ride_spending_stats_handler(await _conn(), params)
+        )
 
-    async def _set_ride_budget(params: dict[str, Any], **_kw: Any) -> dict[str, Any]:
-        return await _budget_tools.set_ride_budget_handler(await _conn(), params)
+    async def _set_ride_budget(params: dict[str, Any], **_kw: Any) -> str:
+        return _as_json(
+            await _budget_tools.set_ride_budget_handler(await _conn(), params)
+        )
 
     async def _get_budget_status(
         params: dict[str, Any] | None = None, **_kw: Any
-    ) -> dict[str, Any]:
-        return await _budget_tools.get_budget_status_handler(await _conn(), params)
+    ) -> str:
+        return _as_json(
+            await _budget_tools.get_budget_status_handler(await _conn(), params)
+        )
 
     async def _sync_ride_receipts(
         params: dict[str, Any] | None = None, **_kw: Any
-    ) -> dict[str, Any]:
-        return await _sync_tools.sync_ride_receipts_handler(
-            await _conn(), params, rate_fetcher=fetcher
+    ) -> str:
+        return _as_json(
+            await _sync_tools.sync_ride_receipts_handler(
+                await _conn(), params, rate_fetcher=fetcher
+            )
         )
 
     for descriptor, handler in (

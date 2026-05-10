@@ -2,8 +2,19 @@
 
 from __future__ import annotations
 
+import json
 from types import ModuleType
 from typing import Any
+
+
+async def _call(handler: Any, params: dict[str, Any]) -> dict[str, Any]:
+    """Invoke a registered handler and parse its JSON-string result.
+
+    Handlers serialize to JSON so the agent can place the value directly into
+    a tool message's ``content`` field (strict OpenAI-compat providers reject
+    raw objects). Tests still want the parsed dict for ergonomic asserts.
+    """
+    return json.loads(await handler(params))
 
 
 class FakeContext:
@@ -102,7 +113,8 @@ async def test_log_ride_then_list_rides_end_to_end(plugin_module: ModuleType) ->
     ctx = FakeContext()
     plugin_module.register(ctx, db_path=":memory:")
 
-    log_result = await ctx.tools["log_ride"]["handler"](
+    log_result = await _call(
+        ctx.tools["log_ride"]["handler"],
         {
             "provider": "grab",
             "amount": 15.5,
@@ -111,13 +123,13 @@ async def test_log_ride_then_list_rides_end_to_end(plugin_module: ModuleType) ->
             "pickup": "Orchard",
             "dropoff": "Bugis",
             "category": "personal",
-        }
+        },
     )
     assert log_result["status"] == "logged"
     assert log_result["ride"]["provider"] == "grab"
     assert log_result["ride"]["amount"] == 15.5
 
-    list_result = await ctx.tools["list_rides"]["handler"]({"limit": 10})
+    list_result = await _call(ctx.tools["list_rides"]["handler"], {"limit": 10})
     assert len(list_result["rides"]) == 1
     assert list_result["rides"][0]["pickup"] == "Orchard"
     assert list_result["rides"][0]["dropoff"] == "Bugis"
@@ -127,33 +139,35 @@ async def test_search_update_delete_end_to_end(plugin_module: ModuleType) -> Non
     ctx = FakeContext()
     plugin_module.register(ctx, db_path=":memory:")
 
-    logged = await ctx.tools["log_ride"]["handler"](
+    logged = await _call(
+        ctx.tools["log_ride"]["handler"],
         {
             "provider": "grab",
             "amount": 10.0,
             "date": "2026-04-01",
             "pickup": "Orchard",
             "dropoff": "Bugis",
-        }
+        },
     )
     ride_id = logged["ride"]["id"]
 
-    found = await ctx.tools["search_rides"]["handler"](
-        {"pickup_contains": "Orch"}
+    found = await _call(
+        ctx.tools["search_rides"]["handler"], {"pickup_contains": "Orch"}
     )
     assert len(found["rides"]) == 1
 
-    updated = await ctx.tools["update_ride"]["handler"](
-        {"id": ride_id, "amount": 20.0, "category": "work"}
+    updated = await _call(
+        ctx.tools["update_ride"]["handler"],
+        {"id": ride_id, "amount": 20.0, "category": "work"},
     )
     assert updated["status"] == "updated"
     assert updated["ride"]["amount"] == 20.0
     assert updated["ride"]["category"] == "work"
 
-    deleted = await ctx.tools["delete_ride"]["handler"]({"id": ride_id})
+    deleted = await _call(ctx.tools["delete_ride"]["handler"], {"id": ride_id})
     assert deleted["status"] == "deleted"
 
-    after = await ctx.tools["list_rides"]["handler"]({})
+    after = await _call(ctx.tools["list_rides"]["handler"], {})
     assert after["rides"] == []
 
 
@@ -166,8 +180,9 @@ async def test_log_ride_with_fx_normalizes_to_sgd(plugin_module: ModuleType) -> 
     ctx = FakeContext()
     plugin_module.register(ctx, db_path=":memory:", rate_fetcher=fake_fx)
 
-    result = await ctx.tools["log_ride"]["handler"](
-        {"provider": "grab", "amount": 10.0, "currency": "USD", "date": "2026-04-27"}
+    result = await _call(
+        ctx.tools["log_ride"]["handler"],
+        {"provider": "grab", "amount": 10.0, "currency": "USD", "date": "2026-04-27"},
     )
     ride = result["ride"]
     assert ride["amount"] == 10.0
@@ -185,9 +200,11 @@ async def test_ride_spending_stats_end_to_end(plugin_module: ModuleType) -> None
         {"provider": "grab", "amount": 15, "date": "2026-04-15"},
         {"provider": "gojek", "amount": 8, "date": "2026-04-20"},
     ):
-        await ctx.tools["log_ride"]["handler"](params)
+        await _call(ctx.tools["log_ride"]["handler"], params)
 
-    stats = await ctx.tools["ride_spending_stats"]["handler"]({"group_by": "provider"})
+    stats = await _call(
+        ctx.tools["ride_spending_stats"]["handler"], {"group_by": "provider"}
+    )
     assert stats["total"] == 33.0
     assert stats["ride_count"] == 3
     by_group = {g["group"]: g for g in stats["groups"]}
@@ -199,17 +216,19 @@ async def test_set_budget_then_get_budget_status_end_to_end(plugin_module: Modul
     ctx = FakeContext()
     plugin_module.register(ctx, db_path=":memory:")
 
-    set_result = await ctx.tools["set_ride_budget"]["handler"](
-        {"monthly_limit": 200, "alert_threshold": 0.8}
+    set_result = await _call(
+        ctx.tools["set_ride_budget"]["handler"],
+        {"monthly_limit": 200, "alert_threshold": 0.8},
     )
     assert set_result["status"] == "set"
 
-    await ctx.tools["log_ride"]["handler"](
-        {"provider": "grab", "amount": 170, "date": "2026-04-15"}
+    await _call(
+        ctx.tools["log_ride"]["handler"],
+        {"provider": "grab", "amount": 170, "date": "2026-04-15"},
     )
 
-    status = await ctx.tools["get_budget_status"]["handler"](
-        {"today": "2026-04-28"}
+    status = await _call(
+        ctx.tools["get_budget_status"]["handler"], {"today": "2026-04-28"}
     )
     assert status["status"] == "alert"
     assert status["spent"] == 170.0
